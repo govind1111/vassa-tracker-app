@@ -72,8 +72,8 @@ public class MainActivity extends AppCompatActivity {
     // Official Firebase Hosting Remote Version Auto-Update Endpoint
     public static final String DEFAULT_GITHUB_UPDATE_URL = "https://vassa-attendance.web.app/version.json";
     public static final String FALLBACK_GITHUB_UPDATE_URL = "https://raw.githubusercontent.com/govind1111/vassa-tracker-app/main/version.json";
-    public static final int CURRENT_APP_VERSION_CODE = 1; // Fresh start v1.0.0
-    public static final String CURRENT_APP_VERSION_NAME = "1.0.0";
+    public static final int CURRENT_APP_VERSION_CODE = 2; // v1.0.1
+    public static final String CURRENT_APP_VERSION_NAME = "1.0.1";
 
     public static final String DEFAULT_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycby1bYzPfBAuC9niiJMBHTa4JPx5HjZog1yEnzj9oTzKbIv7EwDGX76dZ_jZHFUemQUR/exec";
 
@@ -121,12 +121,20 @@ public class MainActivity extends AppCompatActivity {
         public String name;
         public String role;
         public String dept;
+        public String defaultLocation;
+        public boolean isFieldStaff;
 
-        public StaffMember(String id, String name, String role, String dept) {
+        public StaffMember(String id, String name, String role, String dept, String defaultLocation, boolean isFieldStaff) {
             this.id = id;
             this.name = name;
             this.role = role;
             this.dept = dept;
+            this.defaultLocation = defaultLocation;
+            this.isFieldStaff = isFieldStaff;
+        }
+
+        public StaffMember(String id, String name, String role, String dept) {
+            this(id, name, role, dept, "", false);
         }
 
         @NonNull
@@ -135,7 +143,7 @@ public class MainActivity extends AppCompatActivity {
             if (id == null || id.isEmpty()) {
                 return name; // Placeholder item: "-- Choose Your Name --"
             }
-            return id + ": " + name + " (" + (role != null && !role.isEmpty() ? role : dept) + ")";
+            return id + ": " + name + " (" + (isFieldStaff ? "Field Duty" : (role != null && !role.isEmpty() ? role : dept)) + ")";
         }
     }
 
@@ -305,8 +313,18 @@ public class MainActivity extends AppCompatActivity {
                     JSONObject o = arr.getJSONObject(i);
                     String id = o.optString("id", "");
                     String name = o.optString("name", "");
+                    String role = o.optString("role", "");
+                    String dept = o.optString("dept", "");
+                    String defLoc = o.optString("defaultLocation", o.optString("location", ""));
+                    boolean isField = o.optBoolean("isFieldStaff", false) || o.optBoolean("isField", false);
+                    if (!isField) {
+                        String combo = (defLoc + " " + role + " " + dept).toLowerCase();
+                        if (combo.contains("field") || combo.contains("anywhere") || combo.contains("open")) {
+                            isField = true;
+                        }
+                    }
                     if (!id.isEmpty() && !name.isEmpty()) {
-                        staffList.add(new StaffMember(id, name, o.optString("role"), o.optString("dept")));
+                        staffList.add(new StaffMember(id, name, role, dept, defLoc, isField));
                     }
                 }
             } catch (Exception ignored) {}
@@ -469,7 +487,15 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
-            if (distanceToSite > 100f) {
+            boolean isField = false;
+            if (isLocked) {
+                isField = prefs.getBoolean("is_field_staff", false);
+            } else if (spStaff.getSelectedItemPosition() > 0 && spStaff.getSelectedItemPosition() < staffList.size()) {
+                StaffMember sm = staffList.get(spStaff.getSelectedItemPosition());
+                if (sm != null) isField = sm.isFieldStaff;
+            }
+
+            if (!isField && distanceToSite > 100f) {
                 Toast.makeText(this, "Check-In Blocked: You are " + Math.round(distanceToSite) + "m away. 100m geofence required.", Toast.LENGTH_LONG).show();
                 return;
             }
@@ -494,6 +520,15 @@ public class MainActivity extends AppCompatActivity {
                     String id = o.optString("id", "");
                     String name = o.optString("name", "");
                     if ((!empId.isEmpty() && id.equalsIgnoreCase(empId)) || (!empName.isEmpty() && name.equalsIgnoreCase(empName))) {
+                        boolean stIsField = o.optBoolean("isFieldStaff", false) || o.optBoolean("isField", false);
+                        if (!stIsField) {
+                            String combo = (o.optString("defaultLocation", "") + " " + o.optString("role", "") + " " + o.optString("dept", "")).toLowerCase();
+                            if (combo.contains("field") || combo.contains("anywhere") || combo.contains("open")) {
+                                stIsField = true;
+                            }
+                        }
+                        prefs.edit().putBoolean("is_field_staff", stIsField).apply();
+
                         boolean hasIn = o.optBoolean("hasCheckedIn", false) || o.optBoolean("hasPunchedToday", false);
                         boolean hasOut = o.optBoolean("hasCheckedOut", false);
                         String inTime = o.optString("checkInTime", o.optString("punchTime", "-"));
@@ -537,6 +572,8 @@ public class MainActivity extends AppCompatActivity {
                 .putString("locked_emp_name", staff.name)
                 .putString("locked_emp_role", staff.role)
                 .putString("locked_emp_dept", staff.dept)
+                .putString("locked_emp_default_loc", staff.defaultLocation)
+                .putBoolean("is_field_staff", staff.isFieldStaff)
                 .apply();
 
         // Immediately reconcile today's attendance state for this staff from cached sheet data!
@@ -570,6 +607,8 @@ public class MainActivity extends AppCompatActivity {
                         .putString("locked_emp_name", "")
                         .putString("locked_emp_role", "")
                         .putString("locked_emp_dept", "")
+                        .putString("locked_emp_default_loc", "")
+                        .putBoolean("is_field_staff", false)
                         .apply();
                 if (spStaff != null) {
                     spStaff.setSelection(0);
@@ -687,11 +726,13 @@ public class MainActivity extends AppCompatActivity {
         String empName = prefs.getString("locked_emp_name", "");
         String empRole = prefs.getString("locked_emp_role", "");
 
+        boolean isField = prefs.getBoolean("is_field_staff", false);
+
         if (isLocked && !empId.isEmpty()) {
             llProfileBox.setVisibility(View.VISIBLE);
             llStaffSelectGroup.setVisibility(View.GONE);
             tvProfileName.setText(empName);
-            tvProfileMeta.setText(empId + " | " + empRole);
+            tvProfileMeta.setText(empId + " | " + empRole + (isField ? " | Field Duty" : ""));
         } else {
             llProfileBox.setVisibility(View.GONE);
             llStaffSelectGroup.setVisibility(View.VISIBLE);
@@ -752,6 +793,13 @@ tvBannerTitle.setTextSize(20);
 
         boolean isLocked = prefs.getBoolean("is_device_locked", false);
         boolean hasCheckedIn = prefs.getBoolean("has_checked_in", false);
+        boolean isField = false;
+        if (isLocked) {
+            isField = prefs.getBoolean("is_field_staff", false);
+        } else if (spStaff != null && spStaff.getSelectedItemPosition() > 0 && spStaff.getSelectedItemPosition() < staffList.size()) {
+            StaffMember sm = staffList.get(spStaff.getSelectedItemPosition());
+            if (sm != null) isField = sm.isFieldStaff;
+        }
 
         // 1. If not checked in, enforce Shift Timing Restrictions first
         if (!hasCheckedIn) {
@@ -782,7 +830,7 @@ tvBannerTitle.setTextSize(20);
             tvRadarIcon.setText("");
             tvRadarTitle.setText("Detecting GPS Location...");
             tvRadarTitle.setTextColor(0xFF0369A1);
-            tvRadarDesc.setText("Checking 100m geofence radius");
+            tvRadarDesc.setText(isField ? "Acquiring GPS fix for Field Duty" : "Checking 100m geofence radius");
             tvRadarDesc.setTextColor(0xFF0284C7);
 
             if (!hasCheckedIn) {
@@ -797,7 +845,21 @@ tvBannerTitle.setTextSize(20);
         Location.distanceBetween(currentLat, currentLon, site.lat, site.lon, results);
         distanceToSite = results[0];
 
-        if (distanceToSite <= site.radius) {
+        if (isField) {
+            // FIELD DUTY: OPEN RANGE (Allowed from anywhere)
+            llRadarCard.setBackgroundResource(R.drawable.bg_radar_inside);
+            tvRadarIcon.setText("");
+            tvRadarTitle.setText("Field Duty (Open Range)");
+            tvRadarTitle.setTextColor(0xFF065F46);
+            tvRadarDesc.setText("Check-In allowed from anywhere");
+            tvRadarDesc.setTextColor(0xFF047857);
+
+            if (!hasCheckedIn) {
+                btnCheckIn.setEnabled(true);
+                btnCheckIn.setBackgroundResource(R.drawable.bg_btn_checkin);
+                btnCheckIn.setText("Punch IN (Field Duty)");
+            }
+        } else if (distanceToSite <= site.radius) {
             // INSIDE 100m GEOFENCE
             llRadarCard.setBackgroundResource(R.drawable.bg_radar_inside);
             tvRadarIcon.setText("");
@@ -840,11 +902,11 @@ tvBannerTitle.setTextSize(20);
         runOnUiThread(() -> {
             if (btnCheckIn != null && btnCheckIn.getVisibility() == View.VISIBLE) {
                 btnCheckIn.setEnabled(false);
-                btnCheckIn.setText("⏳ Saving...");
+                btnCheckIn.setText("Saving...");
             }
             if (btnCheckOut != null && btnCheckOut.getVisibility() == View.VISIBLE) {
                 btnCheckOut.setEnabled(false);
-                btnCheckOut.setText("⏳ Saving...");
+                btnCheckOut.setText("Saving...");
             }
         });
 
@@ -902,9 +964,20 @@ tvBannerTitle.setTextSize(20);
 
                 String webhookUrl = prefs.getString("webhook_url", DEFAULT_WEBHOOK_URL);
 
+                boolean isField = false;
+                if (prefs.getBoolean("is_device_locked", false)) {
+                    isField = prefs.getBoolean("is_field_staff", false);
+                } else {
+                    int pos = spStaff.getSelectedItemPosition();
+                    if (pos > 0 && pos < staffList.size()) {
+                        StaffMember sm = staffList.get(pos);
+                        if (sm != null) isField = sm.isFieldStaff;
+                    }
+                }
+
                 ProjectSite site = (ProjectSite) spLocation.getSelectedItem();
                 String siteName = (site != null) ? site.name : "Golden City Center (Main Office)";
-                String dutyType = (siteName.contains("Main Office")) ? "Office" : "Site";
+                String dutyType = isField ? "Field Duty" : ((siteName.contains("Main Office")) ? "Office" : "Site");
 
                 String deviceId = prefs.getString("device_uuid", "");
                 if (deviceId.isEmpty()) {
@@ -917,14 +990,14 @@ tvBannerTitle.setTextSize(20);
                 json.put("empName", empName);
                 json.put("punchType", punchType); // "Check-In" or "Check-Out"
                 json.put("dutyType", dutyType);
-                json.put("targetSiteName", siteName);
+                json.put("targetSiteName", isField ? "Field Duty (Open Range)" : siteName);
                 json.put("lat", currentLat);
                 json.put("lon", currentLon);
                 json.put("distanceMeters", Math.round(distanceToSite));
                 json.put("accuracy", "+/-" + Math.round(currentAccuracy) + "m");
                 json.put("isManual", false);
                 json.put("deviceId", deviceId);
-                json.put("remarks", "Mobile GPS " + punchType + " (" + Math.round(distanceToSite) + "m)");
+                json.put("remarks", (isField ? "Field Duty Mobile GPS " : "Mobile GPS ") + punchType + " (" + Math.round(distanceToSite) + "m)");
 
                 URL url = new URL(webhookUrl);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
@@ -1186,13 +1259,22 @@ tvBannerTitle.setTextSize(20);
                         String stName = stObj.optString("name", "");
                         String stRole = stObj.optString("role", "");
                         String stDept = stObj.optString("dept", "");
+                        String stDefLoc = stObj.optString("defaultLocation", stObj.optString("location", ""));
+                        boolean stIsField = stObj.optBoolean("isFieldStaff", false) || stObj.optBoolean("isField", false);
+                        if (!stIsField) {
+                            String combo = (stDefLoc + " " + stRole + " " + stDept).toLowerCase();
+                            if (combo.contains("field") || combo.contains("anywhere") || combo.contains("open")) {
+                                stIsField = true;
+                            }
+                        }
 
                         if (!stId.isEmpty() && !stName.isEmpty()) {
-                            newStaff.add(new StaffMember(stId, stName, stRole, stDept));
+                            newStaff.add(new StaffMember(stId, stName, stRole, stDept, stDefLoc, stIsField));
 
                             // Reconcile real-time today attendance status for current logged-in user
                             if (!myEmpId.isEmpty() && (stId.equalsIgnoreCase(myEmpId) || stName.equalsIgnoreCase(myEmpName))) {
                                 foundMyAttendanceInSheet = true;
+                                prefs.edit().putBoolean("is_field_staff", stIsField).apply();
                                 sheetHasCheckedIn = stObj.optBoolean("hasCheckedIn", false) || stObj.optBoolean("hasPunchedToday", false);
                                 sheetHasCheckedOut = stObj.optBoolean("hasCheckedOut", false);
                                 sheetCheckInTime = stObj.optString("checkInTime", stObj.optString("punchTime", "-"));

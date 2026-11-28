@@ -1,8 +1,8 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "apkUrl": "https://github.com/govind1111/vassa-tracker-app/releases/download/v1.0.0/vassa-attendance.apk",
-  "releaseNotes": "New Version Released...",
-  "message": "New Version Released...",
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "apkUrl": "https://github.com/govind1111/vassa-tracker-app/releases/download/v1.0.1/vassa-attendance.apk",
+  "releaseNotes": "Live_Tracking 7-day auto cleanup, faster dashboard sync aur bug fixes.",
+  "message": "Naya version available hai — Update karein.",
   "forceUpdate": false
 }
