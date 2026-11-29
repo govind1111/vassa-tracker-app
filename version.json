@@ -1,8 +1,8 @@
 {
-  "versionCode": 3,
-  "versionName": "1.0.2",
-  "apkUrl": "https://github.com/govind1111/vassa-tracker-app/releases/download/v1.0.2/vassa-attendance.apk",
-  "releaseNotes": "GPS detecting/shift-start block fix, location permission handling improved.",
+  "versionCode": 4,
+  "versionName": "1.0.3",
+  "apkUrl": "https://github.com/govind1111/vassa-tracker-app/releases/download/v1.0.3/vassa-attendance.apk",
+  "releaseNotes": "Check-in opens at 06:00 AM; 10:00 AM shift is only for Present/Late marking.",
   "message": "Naya version available hai - Update karein.",
   "forceUpdate": false
 }

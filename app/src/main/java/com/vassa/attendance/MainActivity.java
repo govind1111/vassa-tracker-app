@@ -62,8 +62,8 @@ public class MainActivity extends AppCompatActivity {
     private static final int PERMISSION_REQUEST_CODE = 1001;
     public static final String MASTER_ADMIN_PIN = "25955";
 
-    // Shift Timings: Starts sharp at 06:00 AM (Check-in blocked before 6:00 AM & after 07:30 PM)
-    public static final int DEFAULT_SHIFT_START_HOUR = 6;  // 06:00 AM
+    // Check-in opens sharp at 06:00 AM (before 06:00 AM & after evening cutoff it is blocked)
+    public static final int DEFAULT_SHIFT_START_HOUR = 6;  // 06:00 AM check-in open time
     public static final int DEFAULT_SHIFT_START_MIN = 0;   // 00 Mins
     public static final int DEFAULT_CUTOFF_HOUR = 19;      // 07:00 PM (19:30)
     public static final int DEFAULT_CUTOFF_MIN = 30;       // 30 Mins -> 07:30 PM Hard Cutoff
@@ -72,8 +72,8 @@ public class MainActivity extends AppCompatActivity {
     // Official Firebase Hosting Remote Version Auto-Update Endpoint
     public static final String DEFAULT_GITHUB_UPDATE_URL = "https://vassa-attendance.web.app/version.json";
     public static final String FALLBACK_GITHUB_UPDATE_URL = "https://raw.githubusercontent.com/govind1111/vassa-tracker-app/main/version.json";
-    public static final int CURRENT_APP_VERSION_CODE = 3; // v1.0.2
-    public static final String CURRENT_APP_VERSION_NAME = "1.0.2";
+    public static final int CURRENT_APP_VERSION_CODE = 4; // v1.0.3
+    public static final String CURRENT_APP_VERSION_NAME = "1.0.3";
 
     public static final String DEFAULT_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycby1bYzPfBAuC9niiJMBHTa4JPx5HjZog1yEnzj9oTzKbIv7EwDGX76dZ_jZHFUemQUR/exec";
 
@@ -269,18 +269,18 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // ==============================================================================
-    // 2. SHIFT TIMING RESTRICTIONS (06:00 AM START & EVENING CUTOFF)
+    // 2. CHECK-IN OPEN RESTRICTIONS (06:00 AM OPEN & EVENING CUTOFF)
+    //    NOTE: Shift start time (e.g. 10:00 AM) is only for Present/Late marking
+    //    on the backend. It must never block check-in, which opens at 06:00 AM.
     // ==============================================================================
-    private boolean isBeforeShiftStart() {
+    private boolean isBeforeCheckInOpen() {
         Calendar cal = Calendar.getInstance();
         int curMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
-        return curMins < getShiftStartMins();
+        return curMins < getCheckInOpenMins();
     }
 
-    private int getShiftStartMins() {
-        int sHour = prefs.getInt("shift_start_hour", DEFAULT_SHIFT_START_HOUR);
-        int sMin = prefs.getInt("shift_start_min", DEFAULT_SHIFT_START_MIN);
-        return sHour * 60 + sMin;
+    private int getCheckInOpenMins() {
+        return DEFAULT_SHIFT_START_HOUR * 60 + DEFAULT_SHIFT_START_MIN;
     }
 
     private String formatMins12(int mins) {
@@ -292,8 +292,8 @@ public class MainActivity extends AppCompatActivity {
         return String.format(Locale.getDefault(), "%02d:%02d %s", h12, m, ampm);
     }
 
-    private String getShiftStartLabel() {
-        return formatMins12(getShiftStartMins());
+    private String getCheckInOpenLabel() {
+        return formatMins12(getCheckInOpenMins());
     }
 
     private boolean isAfterEveningCutoff() {
@@ -489,8 +489,8 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
-            if (isBeforeShiftStart()) {
-                Toast.makeText(this, "Check-In Blocked: Office shift starts at " + getShiftStartLabel() + ". Check-in is not allowed before shift start.", Toast.LENGTH_LONG).show();
+            if (isBeforeCheckInOpen()) {
+                Toast.makeText(this, "Check-In Blocked: Check-in opens at " + getCheckInOpenLabel() + ". Check-in is not allowed before " + getCheckInOpenLabel() + ".", Toast.LENGTH_LONG).show();
                 return;
             }
 
@@ -822,15 +822,14 @@ tvBannerTitle.setTextSize(20);
                 return;
             }
 
-            if (isBeforeShiftStart()) {
+            if (isBeforeCheckInOpen()) {
                 btnCheckIn.setEnabled(false);
                 btnCheckIn.setBackgroundResource(R.drawable.bg_btn_disabled);
-                btnCheckIn.setText("Shift Starts at " + getShiftStartLabel());
+                btnCheckIn.setText("Check-In Opens at " + getCheckInOpenLabel());
                 llRadarCard.setBackgroundResource(R.drawable.bg_radar_outside);
-                tvRadarIcon.setText("⏰");
                 tvRadarTitle.setText("Check-In Blocked");
                 tvRadarTitle.setTextColor(0xFF991B1B);
-                tvRadarDesc.setText("Check-in " + getShiftStartLabel() + " par open hoga.");
+                tvRadarDesc.setText("Check-in " + getCheckInOpenLabel() + " par open hoga.");
                 tvRadarDesc.setTextColor(0xFFB91C1C);
                 return;
             }
@@ -976,8 +975,8 @@ tvBannerTitle.setTextSize(20);
                 }
 
                 if ("Check-In".equals(punchType)) {
-                    if (isBeforeShiftStart()) {
-                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "Check-In Blocked: Office shift starts at " + getShiftStartLabel() + ".", Toast.LENGTH_LONG).show());
+                    if (isBeforeCheckInOpen()) {
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "Check-In Blocked: Check-in opens at " + getCheckInOpenLabel() + ".", Toast.LENGTH_LONG).show());
                         return;
                     }
                     if (isAfterEveningCutoff()) {
