@@ -72,8 +72,8 @@ public class MainActivity extends AppCompatActivity {
     // Official Firebase Hosting Remote Version Auto-Update Endpoint
     public static final String DEFAULT_GITHUB_UPDATE_URL = "https://vassa-attendance.web.app/version.json";
     public static final String FALLBACK_GITHUB_UPDATE_URL = "https://raw.githubusercontent.com/govind1111/vassa-tracker-app/main/version.json";
-    public static final int CURRENT_APP_VERSION_CODE = 2; // v1.0.1
-    public static final String CURRENT_APP_VERSION_NAME = "1.0.1";
+    public static final int CURRENT_APP_VERSION_CODE = 3; // v1.0.2
+    public static final String CURRENT_APP_VERSION_NAME = "1.0.2";
 
     public static final String DEFAULT_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycby1bYzPfBAuC9niiJMBHTa4JPx5HjZog1yEnzj9oTzKbIv7EwDGX76dZ_jZHFUemQUR/exec";
 
@@ -273,15 +273,27 @@ public class MainActivity extends AppCompatActivity {
     // ==============================================================================
     private boolean isBeforeShiftStart() {
         Calendar cal = Calendar.getInstance();
-        int curHour = cal.get(Calendar.HOUR_OF_DAY);
-        int curMin = cal.get(Calendar.MINUTE);
-        int curMins = curHour * 60 + curMin;
+        int curMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+        return curMins < getShiftStartMins();
+    }
 
+    private int getShiftStartMins() {
         int sHour = prefs.getInt("shift_start_hour", DEFAULT_SHIFT_START_HOUR);
         int sMin = prefs.getInt("shift_start_min", DEFAULT_SHIFT_START_MIN);
-        int startMins = sHour * 60 + sMin;
+        return sHour * 60 + sMin;
+    }
 
-        return curMins < startMins;
+    private String formatMins12(int mins) {
+        int h = (mins / 60) % 24;
+        int m = mins % 60;
+        String ampm = h >= 12 ? "PM" : "AM";
+        int h12 = h % 12;
+        if (h12 == 0) h12 = 12;
+        return String.format(Locale.getDefault(), "%02d:%02d %s", h12, m, ampm);
+    }
+
+    private String getShiftStartLabel() {
+        return formatMins12(getShiftStartMins());
     }
 
     private boolean isAfterEveningCutoff() {
@@ -478,7 +490,7 @@ public class MainActivity extends AppCompatActivity {
             }
 
             if (isBeforeShiftStart()) {
-                Toast.makeText(this, "Check-In Blocked: Office shift starts at 06:00 AM. Check-in is not allowed before 06:00 AM.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Check-In Blocked: Office shift starts at " + getShiftStartLabel() + ". Check-in is not allowed before shift start.", Toast.LENGTH_LONG).show();
                 return;
             }
 
@@ -813,7 +825,13 @@ tvBannerTitle.setTextSize(20);
             if (isBeforeShiftStart()) {
                 btnCheckIn.setEnabled(false);
                 btnCheckIn.setBackgroundResource(R.drawable.bg_btn_disabled);
-                btnCheckIn.setText("Shift Starts at 06:00 AM");
+                btnCheckIn.setText("Shift Starts at " + getShiftStartLabel());
+                llRadarCard.setBackgroundResource(R.drawable.bg_radar_outside);
+                tvRadarIcon.setText("⏰");
+                tvRadarTitle.setText("Check-In Blocked");
+                tvRadarTitle.setTextColor(0xFF991B1B);
+                tvRadarDesc.setText("Check-in " + getShiftStartLabel() + " par open hoga.");
+                tvRadarDesc.setTextColor(0xFFB91C1C);
                 return;
             }
 
@@ -830,13 +848,19 @@ tvBannerTitle.setTextSize(20);
             tvRadarIcon.setText("");
             tvRadarTitle.setText("Detecting GPS Location...");
             tvRadarTitle.setTextColor(0xFF0369A1);
-            tvRadarDesc.setText(isField ? "Acquiring GPS fix for Field Duty" : "Checking 100m geofence radius");
+            boolean locPerm = hasLocationPermissions();
+            tvRadarDesc.setText(locPerm
+                    ? (isField ? "Acquiring GPS fix for Field Duty" : "Checking 100m geofence radius")
+                    : "Location permission allow karein, phir GPS detect hoga.");
             tvRadarDesc.setTextColor(0xFF0284C7);
 
             if (!hasCheckedIn) {
                 btnCheckIn.setEnabled(false);
                 btnCheckIn.setBackgroundResource(R.drawable.bg_btn_disabled);
-                btnCheckIn.setText("Check-In Blocked (Acquiring GPS)");
+                btnCheckIn.setText(locPerm ? "Check-In Blocked (Acquiring GPS)" : "Location Permission Required");
+            }
+            if (locPerm && (locationCallback == null)) {
+                startLiveLocationUpdates();
             }
             return;
         }
@@ -953,7 +977,7 @@ tvBannerTitle.setTextSize(20);
 
                 if ("Check-In".equals(punchType)) {
                     if (isBeforeShiftStart()) {
-                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "Check-In Blocked: Office shift starts at 06:00 AM.", Toast.LENGTH_LONG).show());
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "Check-In Blocked: Office shift starts at " + getShiftStartLabel() + ".", Toast.LENGTH_LONG).show());
                         return;
                     }
                     if (isAfterEveningCutoff()) {
@@ -1163,6 +1187,10 @@ tvBannerTitle.setTextSize(20);
     }
 
     private void startLiveLocationUpdates() {
+        if (!hasLocationPermissions()) {
+            requestLocationPermissions();
+            return;
+        }
         LocationRequest locationRequest = new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000)
                 .setMinUpdateIntervalMillis(3000)
                 .setMinUpdateDistanceMeters(2f)
@@ -1181,8 +1209,34 @@ tvBannerTitle.setTextSize(20);
             }
         };
 
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+        try {
             fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback, Looper.getMainLooper());
+            fusedLocationClient.getLastLocation().addOnSuccessListener(this, loc -> {
+                if (loc != null && currentLat == 0.0 && currentLon == 0.0) {
+                    currentLat = loc.getLatitude();
+                    currentLon = loc.getLongitude();
+                    currentAccuracy = loc.getAccuracy();
+                    calculateGeofenceDistance();
+                }
+            });
+        } catch (SecurityException se) {
+            tvRadarTitle.setText("Location Permission Required");
+            tvRadarDesc.setText("Location permission allow karke app reopen karein.");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PERMISSION_REQUEST_CODE) {
+            if (hasLocationPermissions()) {
+                startLiveLocationUpdates();
+            } else {
+                Toast.makeText(this, "Location permission required for GPS check-in.", Toast.LENGTH_LONG).show();
+                if (tvRadarTitle != null) tvRadarTitle.setText("Location Permission Required");
+                if (tvRadarDesc != null) tvRadarDesc.setText("Settings me Location permission Allow karein.");
+                calculateGeofenceDistance();
+            }
         }
     }
 
